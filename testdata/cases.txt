@@ -40,3 +40,4 @@ sv_expect.sv            0 0
 sv_nettype_interconnect.sv 0 0
 sv_pkg_export.sv        0 0
 sv_config_specify.sv    0 0
+sv_const_width.sv       0 3

@@ -9,7 +9,7 @@ module decl_assign_ansi #(
     output wire [7:0] y2,
     output wire [7:0] y3
 );
-    wire #1 w_dly = a;
+    wire #1 [7:0] w_dly = a;
     assign y1 = a, y2 = b;
     assign #2 y3 = w_dly;
 

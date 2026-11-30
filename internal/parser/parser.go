@@ -871,6 +871,7 @@ func (p *Parser) parseNetDeclItem(mod *ast.ModuleDecl) {
 
 	signed := false
 	var width *ast.BitRange
+	multiPacked := false
 	for {
 		if p.isDriveOrChargeStrength() {
 			p.parseBalancedParens(nil, nil)
@@ -889,6 +890,8 @@ func (p *Parser) parseNetDeclItem(mod *ast.ModuleDecl) {
 			r := p.parseBitRange(mod)
 			if width == nil {
 				width = r
+			} else {
+				multiPacked = true
 			}
 			continue
 		}
@@ -936,6 +939,7 @@ func (p *Parser) parseNetDeclItem(mod *ast.ModuleDecl) {
 			Kind:         kind,
 			Signed:       signed,
 			Width:        width,
+			MultiPacked:  multiPacked,
 			UnpackedDims: unpackedDims,
 			Name:      nameTok.Literal,
 			NameRange: nameTok.Range,
@@ -1069,6 +1073,17 @@ func (p *Parser) parseAssignStmt(mod *ast.ModuleDecl) {
 			rhsTokens := p.collectTokensUntil(&stmt.Refs, mod, lexer.TokenComma, lexer.TokenSemicolon)
 			if len(rhsTokens) == 0 {
 				p.addError(eqTok.Range, "expected expression after '=' in assign statement")
+			} else {
+				stmt.Assigns = append(stmt.Assigns, ast.AssignExpr{
+					LHS: tokensToExprText(lhsTokens),
+					RHS: tokensToExprText(rhsTokens),
+					Op:  eqTok.Literal,
+					Range: ast.Range{
+						File:  lhsTokens[0].Range.File,
+						Start: lhsTokens[0].Range.Start,
+						End:   rhsTokens[len(rhsTokens)-1].Range.End,
+					},
+				})
 			}
 		} else {
 			p.addError(p.cur().Range, "expected '=' in assign statement")
@@ -2311,6 +2326,17 @@ func (p *Parser) parseStatement(block *ast.ProceduralBlock, mod *ast.ModuleDecl)
 			rhs := p.collectTokensUntil(&block.Refs, mod, lexer.TokenSemicolon)
 			if len(rhs) == 0 {
 				p.addError(opTok.Range, fmt.Sprintf("expected expression after %q", opTok.Literal))
+			} else if block != nil && (opTok.Type == lexer.TokenAssignOp || opTok.Type == lexer.TokenLeq) && len(lhsTokens) > 0 {
+				block.Assigns = append(block.Assigns, ast.AssignExpr{
+					LHS: tokensToExprText(lhsTokens),
+					RHS: tokensToExprText(rhs),
+					Op:  opTok.Literal,
+					Range: ast.Range{
+						File:  lhsTokens[0].Range.File,
+						Start: lhsTokens[0].Range.Start,
+						End:   rhs[len(rhs)-1].Range.End,
+					},
+				})
 			}
 			p.expectSemicolon("procedural assignment")
 		} else {
@@ -2330,6 +2356,7 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 
 	var paramRefs []ast.IdentifierRef
 	var namedParamRefs []ast.IdentifierRef
+	var paramConns []ast.PortConn
 	// Optional drive strength `(strong1, pull0)` and/or parameter/delay `#(...)` or `#VALUE`
 	for {
 		if p.isDriveOrChargeStrength() {
@@ -2339,12 +2366,16 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 		if p.cur().Type == lexer.TokenHash {
 			p.advance() // '#'
 			if p.cur().Type == lexer.TokenLParen {
-				p.parseInstConnections(&paramRefs, &namedParamRefs, nil, mod)
+				p.parseInstConnections(&paramRefs, &namedParamRefs, &paramConns, nil, mod)
 			} else if p.cur().Type == lexer.TokenNumber || p.cur().Type == lexer.TokenIdent {
 				tok := p.advance()
 				if tok.Type == lexer.TokenIdent {
 					p.recordRef(&paramRefs, mod, tok)
 				}
+				paramConns = append(paramConns, ast.PortConn{
+					Expr:  tok.Literal,
+					Range: tok.Range,
+				})
 			} else {
 				p.addError(p.cur().Range, "expected '(' after '#' in module instantiation")
 			}
@@ -2364,7 +2395,7 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 				p.syncToStatementEnd()
 				return
 			}
-			p.parseInstConnections(nil, nil, nil, mod)
+			p.parseInstConnections(nil, nil, nil, nil, mod)
 			if p.cur().Type == lexer.TokenComma {
 				p.advance()
 				continue
@@ -2396,6 +2427,7 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 			Range:             ast.Range{File: modNameTok.Range.File, Start: modNameTok.Range.Start, End: instNameTok.Range.End},
 			Refs:              append([]ast.IdentifierRef(nil), paramRefs...),
 			ParamRefs:         append([]ast.IdentifierRef(nil), namedParamRefs...),
+			ParamConns:        append([]ast.PortConn(nil), paramConns...),
 		}
 
 		// Optional instance array range: e.g. sub_mod u_sub [3:0] (...);
@@ -2404,7 +2436,7 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 		}
 
 		if p.cur().Type == lexer.TokenLParen {
-			p.parseInstConnections(&inst.Refs, &inst.PortRefs, inst, mod)
+			p.parseInstConnections(&inst.Refs, &inst.PortRefs, &inst.PortConns, inst, mod)
 			inst.Range.End = p.prev().Range.End
 		} else if p.cur().Type != lexer.TokenSemicolon && p.cur().Type != lexer.TokenComma {
 			p.addError(instNameTok.Range, fmt.Sprintf("expected '(' for port connections of instance %q", inst.InstanceName))
@@ -2433,13 +2465,43 @@ func (p *Parser) parseModuleInstOrUnknown(mod *ast.ModuleDecl) {
 
 // parseInstConnections parses (.port(expr), ...) or positional (expr, ...) while recording
 // local signal references, named port/parameter references, implicit `.sig` / `.*`, and member accesses.
-func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]ast.IdentifierRef, inst *ast.ModuleInst, mod *ast.ModuleDecl) {
+func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]ast.IdentifierRef, conns *[]ast.PortConn, inst *ast.ModuleInst, mod *ast.ModuleDecl) {
 	openTok := p.advance() // '('
 	depth := 1
 	prevWasDot := false
 	scopedPrefix := ""
 	lastBase := ""
 	bracketDepth := 0
+
+	var curConnName string
+	var curConnStart ast.Position
+	var curConnToks []lexer.Token
+	inNamedExpr := false
+	hasCurConn := false
+	flushConn := func(endPos ast.Position) {
+		if conns == nil || !hasCurConn {
+			curConnName = ""
+			curConnToks = nil
+			inNamedExpr = false
+			hasCurConn = false
+			return
+		}
+		exprText := tokensToExprText(curConnToks)
+		rng := ast.Range{File: openTok.Range.File, Start: curConnStart, End: endPos}
+		if len(curConnToks) > 0 {
+			rng = ast.Range{File: curConnToks[0].Range.File, Start: curConnToks[0].Range.Start, End: curConnToks[len(curConnToks)-1].Range.End}
+		}
+		*conns = append(*conns, ast.PortConn{
+			Name:  curConnName,
+			Expr:  exprText,
+			Range: rng,
+		})
+		curConnName = ""
+		curConnToks = nil
+		inNamedExpr = false
+		hasCurConn = false
+	}
+
 	for !p.isEOF() && depth > 0 {
 		if p.cur().Type == lexer.TokenSemicolon || p.cur().Type == lexer.TokenEndmodule {
 			break
@@ -2469,16 +2531,23 @@ func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]as
 						Range: portTok.Range,
 					})
 				}
+				curConnName = portTok.Literal
+				curConnStart = portTok.Range.Start
+				curConnToks = nil
+				hasCurConn = true
 				// SystemVerilog implicit named port connection `.sig` (no '(' follows):
 				// record local signal reference to `sig`.
 				if p.cur().Type != lexer.TokenLParen {
 					p.recordRef(refs, mod, portTok)
+					curConnToks = append(curConnToks, portTok)
 					if inst != nil {
 						inst.ImplicitPortRefs = append(inst.ImplicitPortRefs, ast.IdentifierRef{
 							Name:  portTok.Literal,
 							Range: portTok.Range,
 						})
 					}
+				} else {
+					inNamedExpr = true
 				}
 			}
 			prevWasDot = false
@@ -2490,31 +2559,70 @@ func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]as
 		switch tok.Type {
 		case lexer.TokenLParen:
 			depth++
+			if depth > 2 || (depth == 2 && !inNamedExpr) {
+				if !hasCurConn {
+					hasCurConn = true
+					curConnStart = tok.Range.Start
+				}
+				curConnToks = append(curConnToks, tok)
+			}
 			scopedPrefix = ""
 			lastBase = ""
 		case lexer.TokenRParen:
 			depth--
+			if depth == 0 {
+				flushConn(tok.Range.Start)
+			} else if depth == 1 && inNamedExpr {
+				inNamedExpr = false
+			} else {
+				curConnToks = append(curConnToks, tok)
+			}
+			scopedPrefix = ""
+			lastBase = ""
+		case lexer.TokenComma:
+			if depth == 1 && bracketDepth == 0 {
+				flushConn(tok.Range.Start)
+			} else {
+				curConnToks = append(curConnToks, tok)
+			}
 			scopedPrefix = ""
 			lastBase = ""
 		case lexer.TokenLBracket:
 			bracketDepth++
+			if !hasCurConn {
+				hasCurConn = true
+				curConnStart = tok.Range.Start
+			}
+			curConnToks = append(curConnToks, tok)
 			scopedPrefix = ""
 		case lexer.TokenRBracket:
 			if bracketDepth > 0 {
 				bracketDepth--
 			}
+			curConnToks = append(curConnToks, tok)
 			scopedPrefix = ""
 		case lexer.TokenDot:
+			curConnToks = append(curConnToks, tok)
 			scopedPrefix = ""
 		case lexer.TokenColonColon:
-			// keep scopedPrefix for next ident
+			curConnToks = append(curConnToks, tok)
 			lastBase = ""
 		case lexer.TokenThis, lexer.TokenSuper:
+			if !hasCurConn {
+				hasCurConn = true
+				curConnStart = tok.Range.Start
+			}
+			curConnToks = append(curConnToks, tok)
 			scopedPrefix = ""
 			if bracketDepth == 0 {
 				lastBase = tok.Literal
 			}
 		case lexer.TokenIdent:
+			if !hasCurConn {
+				hasCurConn = true
+				curConnStart = tok.Range.Start
+			}
+			curConnToks = append(curConnToks, tok)
 			if !prevWasDot {
 				if p.cur().Type == lexer.TokenColonColon {
 					scopedPrefix = tok.Literal
@@ -2543,6 +2651,11 @@ func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]as
 			scopedPrefix = ""
 			lastBase = ""
 		default:
+			if !hasCurConn {
+				hasCurConn = true
+				curConnStart = tok.Range.Start
+			}
+			curConnToks = append(curConnToks, tok)
 			scopedPrefix = ""
 			if bracketDepth == 0 {
 				lastBase = ""
@@ -2553,6 +2666,20 @@ func (p *Parser) parseInstConnections(refs *[]ast.IdentifierRef, namedRefs *[]as
 	if depth != 0 {
 		p.addError(openTok.Range, "unclosed '(' in module instantiation")
 	}
+}
+
+func tokensToExprText(toks []lexer.Token) string {
+	if len(toks) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, t := range toks {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(t.Literal)
+	}
+	return b.String()
 }
 
 func (p *Parser) parseBitRange(mod *ast.ModuleDecl) *ast.BitRange {

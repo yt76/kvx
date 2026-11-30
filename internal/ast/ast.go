@@ -271,6 +271,7 @@ type PortDecl struct {
 	ModportNameRange   Range
 	Signed             bool
 	Width              *BitRange
+	MultiPacked        bool // true when declared with >1 packed dimensions (e.g. `logic [1:0][7:0] pipe;`)
 	UnpackedDims       []*BitRange
 	Name               string
 	NameRange          Range
@@ -319,6 +320,7 @@ type NetDecl struct {
 	TypeArgs     []TypeParamArg
 	Signed       bool
 	Width        *BitRange
+	MultiPacked  bool // true when declared with >1 packed dimensions (e.g. `logic [1:0][7:0] pipe;`)
 	UnpackedDims []*BitRange
 	Name         string
 	NameRange    Range
@@ -344,11 +346,27 @@ type ParamDecl struct {
 func (d *ParamDecl) ItemRange() Range { return d.Range }
 func (d *ParamDecl) moduleItemNode()  {}
 
+// AssignExpr captures the LHS and RHS expressions of an assignment for bit-width checking.
+type AssignExpr struct {
+	LHS   string
+	RHS   string
+	Op    string // "=", "<="
+	Range Range
+}
+
+// PortConn captures a single named or positional port connection or parameter override in a ModuleInst.
+type PortConn struct {
+	Name  string // empty for positional connections
+	Expr  string // connected expression text (empty for unconnected `.p()`)
+	Range Range
+}
+
 // AssignStmt represents a continuous assignment (assign lhs = rhs;).
 type AssignStmt struct {
-	Range  Range
-	Refs   []IdentifierRef
-	Writes []WriteRef
+	Range   Range
+	Refs    []IdentifierRef
+	Writes  []WriteRef
+	Assigns []AssignExpr
 }
 
 func (s *AssignStmt) ItemRange() Range { return s.Range }
@@ -365,13 +383,14 @@ func (s *DefparamStmt) moduleItemNode()  {}
 
 // ProceduralBlock represents an always or initial block.
 type ProceduralBlock struct {
-	Kind   string // "always", "initial"
-	Label  string
-	Labels []string
-	Locals []ModuleItem
-	Range  Range
-	Refs   []IdentifierRef
-	Writes []WriteRef
+	Kind    string // "always", "initial"
+	Label   string
+	Labels  []string
+	Locals  []ModuleItem
+	Range   Range
+	Refs    []IdentifierRef
+	Writes  []WriteRef
+	Assigns []AssignExpr
 }
 
 func (b *ProceduralBlock) ItemRange() Range { return b.Range }
@@ -388,6 +407,8 @@ type ModuleInst struct {
 	PortRefs          []IdentifierRef // named port connections (e.g. `clk` in `.clk(clk)` or `.clk`)
 	ImplicitPortRefs  []IdentifierRef // implicit `.sig` connections (subset of PortRefs without `(expr)`)
 	ParamRefs         []IdentifierRef // named parameter overrides (e.g. `WIDTH` in `#(.WIDTH(8))`)
+	PortConns         []PortConn      // port connection expressions for width checking
+	ParamConns        []PortConn      // parameter override expressions for constant evaluation
 	HasWildcard       bool            // true when `.*` wildcard port connection is present
 	WildcardRange     Range           // source range of `.*`
 }

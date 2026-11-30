@@ -39,6 +39,9 @@ type Symbol struct {
 	TypeArgs       []ast.TypeParamArg
 	TypeParams     []*ast.ParamDecl
 	UnpackedDims   []*ast.BitRange
+	MultiPacked    bool
+	BitWidth       int    // evaluated integral bit-width (0 if unknown or non-integral)
+	ConstValue     *int64 // evaluated constant value for parameters/localparams/enums
 	Signature      string
 	Range          ast.Range
 	SelectionRange ast.Range
@@ -262,10 +265,23 @@ func AnalyzeWithWorkspace(file *ast.SourceFile, ctx WorkspaceContext) *Analysis 
 		if d.ValueText != "" {
 			sig += " = " + d.ValueText
 		}
+		var constVal *int64
+		if d.ValueText != "" {
+			if v, ok := EvalConstExpr(d.ValueText, func(name string) (int64, bool) {
+				if s, exists := res.GlobalSymbols[name]; exists && s != nil && s.ConstValue != nil {
+					return *s.ConstValue, true
+				}
+				return 0, false
+			}, nil); ok {
+				cv := v
+				constVal = &cv
+			}
+		}
 		sym := &Symbol{
 			Name:           d.Name,
 			Kind:           KindParam,
 			TypeDetail:     detail,
+			ConstValue:     constVal,
 			Signature:      sig,
 			Range:          d.Range,
 			SelectionRange: d.NameRange,
@@ -440,6 +456,9 @@ func (a *Analysis) validateModuleInstantiations(scope *ModuleScope) {
 				checkItems(d.Items)
 			case *ast.ModuleInst:
 				a.validateSingleInst(d, scope.Symbols)
+				if targetScope, ok := a.AllModules[d.ModuleName]; ok && targetScope != nil {
+					a.validateInstPortWidths(d, targetScope, scope.Module, scope)
+				}
 			case *ast.BindStmt:
 				a.validateBindStmt(d)
 			}
@@ -900,6 +919,7 @@ func analyzeModuleWithClassSelf(mod *ast.ModuleDecl, selfClassSym, superClassSym
 					TypeName:       d.NetType,
 					TypeArgs:       d.TypeArgs,
 					UnpackedDims:   d.UnpackedDims,
+					MultiPacked:    d.MultiPacked,
 					Signature:      detail + " " + d.Name,
 					Range:          d.Range,
 					SelectionRange: d.NameRange,
@@ -1002,6 +1022,7 @@ func analyzeModuleWithClassSelf(mod *ast.ModuleDecl, selfClassSym, superClassSym
 					TypeName:       d.Kind,
 					TypeArgs:       d.TypeArgs,
 					UnpackedDims:   d.UnpackedDims,
+					MultiPacked:    d.MultiPacked,
 					Signature:      detail + " " + d.Name,
 					Range:          d.Range,
 					SelectionRange: d.NameRange,
@@ -1341,6 +1362,7 @@ func analyzeModuleWithClassSelf(mod *ast.ModuleDecl, selfClassSym, superClassSym
 	}
 
 	validateModuleWrites(mod, scope, diags)
+	evaluateModuleWidths(mod, scope, globals, allPkgs, diags)
 
 	return scope
 }
