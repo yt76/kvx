@@ -128,6 +128,8 @@ func (s *Server) handlePayload(payload []byte) (bool, error) {
 		return false, s.sendResult(msg.ID, nil)
 	case "workspace/didChangeWatchedFiles":
 		return false, s.handleDidChangeWatchedFiles(msg)
+	case "workspace/symbol":
+		return false, s.handleWorkspaceSymbol(msg)
 	case "textDocument/didOpen":
 		return false, s.handleDidOpen(msg)
 	case "textDocument/didChange":
@@ -637,6 +639,15 @@ func (s *Server) handleCallHierarchyOutgoing(msg IncomingMessage) error {
 	return s.sendResult(msg.ID, outgoingHierarchyCalls(s.docs, params.Item))
 }
 
+func (s *Server) handleWorkspaceSymbol(msg IncomingMessage) error {
+	var params WorkspaceSymbolParams
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		return s.sendError(msg.ID, CodeInvalidParams, fmt.Sprintf("invalid workspace/symbol params: %v", err))
+	}
+
+	return s.sendResult(msg.ID, computeWorkspaceSymbols(s.docs, params.Query))
+}
+
 func toDocumentSymbol(sym *analyzer.Symbol) (DocumentSymbol, bool) {
 	if sym == nil || sym.Name == "" {
 		return DocumentSymbol{}, false
@@ -751,8 +762,9 @@ func (s *Server) handleInitialize(msg IncomingMessage) error {
 			HoverProvider:          true,
 			DefinitionProvider:     true,
 			ReferencesProvider:     true,
-			DocumentSymbolProvider: true,
-			FoldingRangeProvider:   true,
+			DocumentSymbolProvider:  true,
+			WorkspaceSymbolProvider: true,
+			FoldingRangeProvider:    true,
 			CallHierarchyProvider:  true,
 			CompletionProvider: &CompletionOptions{
 				TriggerCharacters: []string{".", ":"},

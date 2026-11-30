@@ -58,8 +58,9 @@ type ServerCapabilities struct {
 	HoverProvider          bool                   `json:"hoverProvider,omitempty"`
 	DefinitionProvider     bool                   `json:"definitionProvider,omitempty"`
 	ReferencesProvider     bool                   `json:"referencesProvider,omitempty"`
-	DocumentSymbolProvider bool                   `json:"documentSymbolProvider,omitempty"`
-	FoldingRangeProvider   bool                   `json:"foldingRangeProvider,omitempty"`
+	DocumentSymbolProvider  bool                   `json:"documentSymbolProvider,omitempty"`
+	WorkspaceSymbolProvider bool                   `json:"workspaceSymbolProvider,omitempty"`
+	FoldingRangeProvider    bool                   `json:"foldingRangeProvider,omitempty"`
 	CallHierarchyProvider  bool                   `json:"callHierarchyProvider,omitempty"`
 	CompletionProvider     *CompletionOptions     `json:"completionProvider,omitempty"`
 	SignatureHelpProvider  *SignatureHelpOptions  `json:"signatureHelpProvider,omitempty"`
@@ -399,6 +400,19 @@ type CallHierarchyOutgoingCallsParams struct {
 type CallHierarchyOutgoingCall struct {
 	To         CallHierarchyItem `json:"to"`
 	FromRanges []Range           `json:"fromRanges"`
+}
+
+// WorkspaceSymbolParams is sent with "workspace/symbol".
+type WorkspaceSymbolParams struct {
+	Query string `json:"query"`
+}
+
+// SymbolInformation represents a symbol returned by "workspace/symbol".
+type SymbolInformation struct {
+	Name          string        `json:"name"`
+	Kind          LSPSymbolKind `json:"kind"`
+	Location      Location      `json:"location"`
+	ContainerName string        `json:"containerName,omitempty"`
 }
 
 
