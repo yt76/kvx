@@ -154,6 +154,8 @@ func (s *Server) handlePayload(payload []byte) (bool, error) {
 		return false, s.handleFoldingRange(msg)
 	case "textDocument/signatureHelp":
 		return false, s.handleSignatureHelp(msg)
+	case "textDocument/inlayHint":
+		return false, s.handleInlayHint(msg)
 	case "textDocument/prepareCallHierarchy":
 		return false, s.handlePrepareCallHierarchy(msg)
 	case "callHierarchy/incomingCalls":
@@ -664,6 +666,20 @@ func (s *Server) handleDocumentHighlight(msg IncomingMessage) error {
 	return s.sendResult(msg.ID, computeDocumentHighlights(&doc, params.Position))
 }
 
+func (s *Server) handleInlayHint(msg IncomingMessage) error {
+	var params InlayHintParams
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		return s.sendError(msg.ID, CodeInvalidParams, fmt.Sprintf("invalid inlayHint params: %v", err))
+	}
+
+	doc, ok := s.docs.Get(params.TextDocument.URI)
+	if !ok {
+		return s.sendResult(msg.ID, []InlayHint{})
+	}
+
+	return s.sendResult(msg.ID, computeInlayHints(&doc, s.docs, params.Range))
+}
+
 func toDocumentSymbol(sym *analyzer.Symbol) (DocumentSymbol, bool) {
 	if sym == nil || sym.Name == "" {
 		return DocumentSymbol{}, false
@@ -782,7 +798,8 @@ func (s *Server) handleInitialize(msg IncomingMessage) error {
 			WorkspaceSymbolProvider:   true,
 			DocumentHighlightProvider: true,
 			FoldingRangeProvider:      true,
-			CallHierarchyProvider:  true,
+			CallHierarchyProvider:     true,
+			InlayHintProvider:         true,
 			CompletionProvider: &CompletionOptions{
 				TriggerCharacters: []string{".", ":"},
 			},

@@ -62,7 +62,8 @@ type ServerCapabilities struct {
 	WorkspaceSymbolProvider   bool                   `json:"workspaceSymbolProvider,omitempty"`
 	DocumentHighlightProvider bool                   `json:"documentHighlightProvider,omitempty"`
 	FoldingRangeProvider      bool                   `json:"foldingRangeProvider,omitempty"`
-	CallHierarchyProvider  bool                   `json:"callHierarchyProvider,omitempty"`
+	CallHierarchyProvider     bool                   `json:"callHierarchyProvider,omitempty"`
+	InlayHintProvider         bool                   `json:"inlayHintProvider,omitempty"`
 	CompletionProvider     *CompletionOptions     `json:"completionProvider,omitempty"`
 	SignatureHelpProvider  *SignatureHelpOptions  `json:"signatureHelpProvider,omitempty"`
 	SemanticTokensProvider *SemanticTokensOptions `json:"semanticTokensProvider,omitempty"`
@@ -429,6 +430,29 @@ const (
 type DocumentHighlight struct {
 	Range Range                 `json:"range"`
 	Kind  DocumentHighlightKind `json:"kind,omitempty"`
+}
+
+// InlayHintParams is sent with "textDocument/inlayHint".
+type InlayHintParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Range        Range                  `json:"range"`
+}
+
+// InlayHintKind defines standard LSP inlay hint kinds.
+type InlayHintKind int
+
+const (
+	InlayHintKindType      InlayHintKind = 1
+	InlayHintKindParameter InlayHintKind = 2
+)
+
+// InlayHint represents a single inline hint displayed by the editor.
+type InlayHint struct {
+	Position     Position      `json:"position"`
+	Label        string        `json:"label"`
+	Kind         InlayHintKind `json:"kind,omitempty"`
+	PaddingLeft  bool          `json:"paddingLeft,omitempty"`
+	PaddingRight bool          `json:"paddingRight,omitempty"`
 }
 
 
