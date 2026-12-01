@@ -95,8 +95,8 @@ func TestServerLifecycle(t *testing.T) {
 	if initResult.ServerInfo == nil || initResult.ServerInfo.Name != ServerName {
 		t.Errorf("ServerInfo = %+v, want Name=%q", initResult.ServerInfo, ServerName)
 	}
-	if initResult.Capabilities.TextDocumentSync != SyncFull {
-		t.Errorf("TextDocumentSync = %v, want %v", initResult.Capabilities.TextDocumentSync, SyncFull)
+	if initResult.Capabilities.TextDocumentSync != SyncIncremental {
+		t.Errorf("TextDocumentSync = %v, want %v", initResult.Capabilities.TextDocumentSync, SyncIncremental)
 	}
 
 	// Verify response 2: unknown method -> CodeMethodNotFound

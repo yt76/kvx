@@ -193,3 +193,60 @@ func TestServerDocumentSync(t *testing.T) {
 		t.Errorf("expected document %q to be closed", uri)
 	}
 }
+
+func TestIncrementalSyncUTF16AndMultiChange(t *testing.T) {
+	store := NewDocumentStore()
+	uri := "file:///workspace/inc_utf16.sv"
+	// Line 1 has a Japanese comment (each kanji/kana is 1 UTF-16 code unit, 3 UTF-8 bytes)
+	// before `assign y = bad_sig;`.
+	initial := "module m (input logic a, output logic y);\n" +
+		"  /* 出力 */ assign y = bad_sig;\n" +
+		"endmodule\n"
+
+	doc := store.Open(TextDocumentItem{
+		URI:        uri,
+		LanguageID: "systemverilog",
+		Version:    1,
+		Text:       initial,
+	})
+	if len(doc.Analysis.Diagnostics) != 1 {
+		t.Fatalf("expected 1 diagnostic for bad_sig, got %+v", doc.Analysis.Diagnostics)
+	}
+
+	// In UTF-16 code units on line 1:
+	// "  /* 出力 */ assign y = " is 22 UTF-16 units (2 + 3 + 2 + 4 + 11 = 22),
+	// followed by "bad_sig" (7 units, cols 22..29).
+	updated, err := store.Change(
+		VersionedTextDocumentIdentifier{URI: uri, Version: 2},
+		[]TextDocumentContentChangeEvent{
+			{
+				Range: &Range{
+					Start: Position{Line: 1, Character: 22},
+					End:   Position{Line: 1, Character: 29},
+				},
+				Text: "a",
+			},
+			// Second incremental change in the same notification: insert a newline comment at start of line 2.
+			{
+				Range: &Range{
+					Start: Position{Line: 2, Character: 0},
+					End:   Position{Line: 2, Character: 0},
+				},
+				Text: "  // 完了\n",
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("incremental Change error: %v", err)
+	}
+	wantText := "module m (input logic a, output logic y);\n" +
+		"  /* 出力 */ assign y = a;\n" +
+		"  // 完了\n" +
+		"endmodule\n"
+	if updated.Text != wantText {
+		t.Fatalf("updated text =\n%q\nwant:\n%q", updated.Text, wantText)
+	}
+	if len(updated.Analysis.Diagnostics) != 0 {
+		t.Errorf("expected 0 diagnostics after incremental fix, got %+v", updated.Analysis.Diagnostics)
+	}
+}

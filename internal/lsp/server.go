@@ -774,8 +774,8 @@ func (s *Server) handleInitialize(msg IncomingMessage) error {
 
 	result := InitializeResult{
 		Capabilities: ServerCapabilities{
-			TextDocumentSync:       SyncFull,
-			HoverProvider:          true,
+			TextDocumentSync:          SyncIncremental,
+			HoverProvider:             true,
 			DefinitionProvider:     true,
 			ReferencesProvider:     true,
 			DocumentSymbolProvider:    true,

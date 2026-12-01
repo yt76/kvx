@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"kvx/internal/analyzer"
 	"kvx/internal/ast"
@@ -984,11 +986,22 @@ func positionToByteOffset(text string, pos Position) (int, error) {
 		}
 	}
 
-	offset := lineStart + pos.Character
-	if offset > lineEnd {
-		offset = lineEnd
+	// Convert LSP UTF-16 code unit offset (pos.Character) to a UTF-8 byte offset within [lineStart, lineEnd].
+	byteOff := lineStart
+	utf16Units := 0
+	for byteOff < lineEnd && utf16Units < pos.Character {
+		r, size := utf8.DecodeRuneInString(text[byteOff:lineEnd])
+		uLen := utf16.RuneLen(r)
+		if uLen < 0 {
+			uLen = 1
+		}
+		if utf16Units+uLen > pos.Character {
+			break
+		}
+		utf16Units += uLen
+		byteOff += size
 	}
-	return offset, nil
+	return byteOff, nil
 }
 
 // toLSPRange converts an AST Range to an LSP Range.
