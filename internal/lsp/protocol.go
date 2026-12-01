@@ -58,9 +58,10 @@ type ServerCapabilities struct {
 	HoverProvider          bool                   `json:"hoverProvider,omitempty"`
 	DefinitionProvider     bool                   `json:"definitionProvider,omitempty"`
 	ReferencesProvider     bool                   `json:"referencesProvider,omitempty"`
-	DocumentSymbolProvider  bool                   `json:"documentSymbolProvider,omitempty"`
-	WorkspaceSymbolProvider bool                   `json:"workspaceSymbolProvider,omitempty"`
-	FoldingRangeProvider    bool                   `json:"foldingRangeProvider,omitempty"`
+	DocumentSymbolProvider    bool                   `json:"documentSymbolProvider,omitempty"`
+	WorkspaceSymbolProvider   bool                   `json:"workspaceSymbolProvider,omitempty"`
+	DocumentHighlightProvider bool                   `json:"documentHighlightProvider,omitempty"`
+	FoldingRangeProvider      bool                   `json:"foldingRangeProvider,omitempty"`
 	CallHierarchyProvider  bool                   `json:"callHierarchyProvider,omitempty"`
 	CompletionProvider     *CompletionOptions     `json:"completionProvider,omitempty"`
 	SignatureHelpProvider  *SignatureHelpOptions  `json:"signatureHelpProvider,omitempty"`
@@ -413,6 +414,21 @@ type SymbolInformation struct {
 	Kind          LSPSymbolKind `json:"kind"`
 	Location      Location      `json:"location"`
 	ContainerName string        `json:"containerName,omitempty"`
+}
+
+// DocumentHighlightKind defines the kind of a document highlight per LSP.
+type DocumentHighlightKind int
+
+const (
+	DocumentHighlightKindText  DocumentHighlightKind = 1
+	DocumentHighlightKindRead  DocumentHighlightKind = 2
+	DocumentHighlightKindWrite DocumentHighlightKind = 3
+)
+
+// DocumentHighlight represents a range inside a text document to be highlighted.
+type DocumentHighlight struct {
+	Range Range                 `json:"range"`
+	Kind  DocumentHighlightKind `json:"kind,omitempty"`
 }
 
 

@@ -144,6 +144,8 @@ func (s *Server) handlePayload(payload []byte) (bool, error) {
 		return false, s.handleDefinition(msg)
 	case "textDocument/references":
 		return false, s.handleReferences(msg)
+	case "textDocument/documentHighlight":
+		return false, s.handleDocumentHighlight(msg)
 	case "textDocument/completion":
 		return false, s.handleCompletion(msg)
 	case "textDocument/semanticTokens/full":
@@ -648,6 +650,20 @@ func (s *Server) handleWorkspaceSymbol(msg IncomingMessage) error {
 	return s.sendResult(msg.ID, computeWorkspaceSymbols(s.docs, params.Query))
 }
 
+func (s *Server) handleDocumentHighlight(msg IncomingMessage) error {
+	var params TextDocumentPositionParams
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		return s.sendError(msg.ID, CodeInvalidParams, fmt.Sprintf("invalid documentHighlight params: %v", err))
+	}
+
+	doc, ok := s.docs.Get(params.TextDocument.URI)
+	if !ok {
+		return s.sendResult(msg.ID, []DocumentHighlight{})
+	}
+
+	return s.sendResult(msg.ID, computeDocumentHighlights(&doc, params.Position))
+}
+
 func toDocumentSymbol(sym *analyzer.Symbol) (DocumentSymbol, bool) {
 	if sym == nil || sym.Name == "" {
 		return DocumentSymbol{}, false
@@ -762,9 +778,10 @@ func (s *Server) handleInitialize(msg IncomingMessage) error {
 			HoverProvider:          true,
 			DefinitionProvider:     true,
 			ReferencesProvider:     true,
-			DocumentSymbolProvider:  true,
-			WorkspaceSymbolProvider: true,
-			FoldingRangeProvider:    true,
+			DocumentSymbolProvider:    true,
+			WorkspaceSymbolProvider:   true,
+			DocumentHighlightProvider: true,
+			FoldingRangeProvider:      true,
 			CallHierarchyProvider:  true,
 			CompletionProvider: &CompletionOptions{
 				TriggerCharacters: []string{".", ":"},
